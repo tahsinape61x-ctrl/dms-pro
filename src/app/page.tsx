@@ -72,6 +72,7 @@ export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   // Quick Bundle Calculator state
   const [calcProductId, setCalcProductId] = useState<number>(0);
@@ -80,8 +81,16 @@ export default function DashboardPage() {
 
   useEffect(() => {
     Promise.all([
-      fetch("/api/dashboard").then((r) => r.json()),
-      fetch("/api/products").then((r) => r.json()),
+      fetch("/api/dashboard").then(async (r) => {
+        const j = await r.json();
+        if (!r.ok || j.error || !j.todaySales) throw new Error(j.error || "Failed to load dashboard");
+        return j;
+      }),
+      fetch("/api/products").then(async (r) => {
+        const j = await r.json();
+        if (!r.ok) return { products: [] };
+        return j;
+      }),
     ])
       .then(([dash, prodRes]) => {
         setData(dash);
@@ -92,6 +101,9 @@ export default function DashboardPage() {
           setCalcBundles("2");
           setCalcPcs(String(list[0].bundle_size * 2));
         }
+      })
+      .catch((err) => {
+        setLoadError(err instanceof Error ? err.message : "Database connection error");
       })
       .finally(() => setLoading(false));
   }, []);
@@ -113,7 +125,7 @@ export default function DashboardPage() {
     setCalcBundles((p / selectedProd.bundle_size).toFixed(2).replace(/\.00$/, ""));
   };
 
-  if (loading || !data) {
+  if (loading) {
     return (
       <div className="space-y-6 animate-pulse">
         <div className="h-28 bg-slate-200 rounded-2xl" />
@@ -122,6 +134,26 @@ export default function DashboardPage() {
             <div key={i} className="h-32 bg-slate-200 rounded-2xl" />
           ))}
         </div>
+      </div>
+    );
+  }
+
+  if (loadError || !data) {
+    return (
+      <div className="bg-white rounded-2xl p-6 border border-rose-200 shadow-xs space-y-3">
+        <h2 className="text-lg font-bold text-rose-700">Unable to Load Dashboard Data</h2>
+        <p className="text-sm text-slate-600">{loadError || "Unknown error"}</p>
+        <p className="text-xs text-slate-500">
+          If hosted on Vercel, make sure <code>NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
+          <code>SUPABASE_SERVICE_ROLE_KEY</code> are set in Environment Variables and{" "}
+          <code>supabase/schema.sql</code> has been executed in Supabase SQL Editor.
+        </p>
+        <button
+          onClick={() => window.location.reload()}
+          className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold"
+        >
+          Retry
+        </button>
       </div>
     );
   }

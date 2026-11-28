@@ -56,6 +56,7 @@ export default function ReportsAndPdfPage() {
   });
   const [savedMsg, setSavedMsg] = useState("");
   const [copiedScript, setCopiedScript] = useState(false);
+  const [reportError, setReportError] = useState("");
 
   const APPS_SCRIPT_CODE = `function doPost(e) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -71,8 +72,13 @@ export default function ReportsAndPdfPage() {
 }`;
 
   const loadReport = async (m: string) => {
+    setReportError("");
     const res = await fetch(`/api/reports?month=${m}`);
-    const data: ReportPayload = await res.json();
+    const data = await res.json();
+    if (!res.ok || data.error || !data.monthlySales) {
+      setReportError(data.error || "Failed to load report");
+      return;
+    }
     setReport(data);
     if (data.settings) setSettingsForm(data.settings);
   };
@@ -144,6 +150,10 @@ export default function ReportsAndPdfPage() {
       ]),
     ]);
   };
+
+  if (reportError) {
+    return <div className="p-6 bg-white rounded-2xl border border-rose-200 text-rose-700 text-sm">{reportError}</div>;
+  }
 
   if (!report) {
     return <div className="p-8 text-slate-400">Loading financial statement...</div>;

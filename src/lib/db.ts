@@ -1,21 +1,22 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync as DatabaseSyncType } from "node:sqlite";
 import { INITIAL_CATALOG } from "@/lib/catalogSeed";
 
 declare global {
   // eslint-disable-next-line no-var
-  var __dmsDb: DatabaseSync | undefined;
+  var __dmsDb: DatabaseSyncType | undefined;
 }
 
-function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string) {
+function ensureColumn(db: DatabaseSyncType, table: string, column: string, definition: string) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!cols.some((c) => c.name === column)) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
   }
 }
 
-function initSchema(db: DatabaseSync) {
+function initSchema(db: DatabaseSyncType) {
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
@@ -157,7 +158,7 @@ function initSchema(db: DatabaseSync) {
   `);
 }
 
-function seedIfEmpty(db: DatabaseSync) {
+function seedIfEmpty(db: DatabaseSyncType) {
   const countRow = db.prepare("SELECT COUNT(*) as cnt FROM products").get() as { cnt: number };
   if (countRow.cnt > 0) return;
 
@@ -274,22 +275,43 @@ function seedIfEmpty(db: DatabaseSync) {
   }
 }
 
-export function getDb(): DatabaseSync {
+export function getDb(): DatabaseSyncType {
   if (globalThis.__dmsDb) return globalThis.__dmsDb;
 
-  const dataDir = path.join(process.cwd(), "data");
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
+  let DatabaseSyncCtor: typeof DatabaseSyncType;
+  try {
+    // Lazy-load node:sqlite so cloud deployments using Supabase never require local SQLite
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    DatabaseSyncCtor = require("node:sqlite").DatabaseSync;
+  } catch {
+    throw new Error(
+      "Local SQLite is unavailable on this runtime. Please set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Environment Variables."
+    );
+  }
+
+  const preferredDir = process.env.VERCEL
+    ? path.join(os.tmpdir(), "dms-data")
+    : path.join(process.cwd(), "data");
+  let dataDir = preferredDir;
+  try {
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+  } catch {
+    dataDir = path.join(os.tmpdir(), "dms-data");
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
   }
   const dbPath = path.join(dataDir, "dms.sqlite");
-  const db = new DatabaseSync(dbPath);
+  const db = new DatabaseSyncCtor(dbPath);
   initSchema(db);
   seedIfEmpty(db);
   globalThis.__dmsDb = db;
   return db;
 }
 
-export function runInTransaction<T>(db: DatabaseSync, fn: () => T): T {
+export function runInTransaction<T>(db: DatabaseSyncType, fn: () => T): T {
   db.exec("BEGIN IMMEDIATE");
   try {
     const result = fn();
